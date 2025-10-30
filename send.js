@@ -1,35 +1,63 @@
+import express from "express";
 import admin from "firebase-admin";
+import { readFileSync } from "fs";
 
-const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || "{}");
+const app = express();
+app.use(express.json());
 
+// ✅ Load service account key from file
+const serviceAccount = JSON.parse(
+  readFileSync("./serviceAccountKey.json", "utf8")
+);
+
+// ✅ Initialize Firebase Admin SDK once
 if (!admin.apps.length) {
   admin.initializeApp({
     credential: admin.credential.cert(serviceAccount),
   });
+  console.log("✅ Firebase Admin initialized successfully");
 }
 
-export default async function handler(req, res) {
-  if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
-  }
+// ✅ Base route
+app.get("/", (req, res) => res.send("🚀 Notification API is running!"));
 
+// ✅ Send Notification route
+app.post("/send", async (req, res) => {
   try {
-    const { tokens, title, body } = req.body;
+    const { token, title, body, imageUrl } = req.body;
 
-    if (!tokens || !title || !body) {
-      return res.status(400).json({ error: "Missing fields" });
+    if (!token || !title || !body) {
+      return res.status(400).send({ error: "Missing required fields" });
     }
 
+    // 📨 Create FCM message
     const message = {
-      notification: { title, body },
-      tokens,
+      token,
+      notification: {
+        title,
+        body,
+        imageUrl,
+      },
+      data: {
+        click_action: "FLUTTER_NOTIFICATION_CLICK",
+      },
     };
 
-    const response = await admin.messaging().sendEachForMulticast(message);
+    // ✅ Send message via Firebase Admin
+    await admin.messaging().send(message);
 
-    return res.status(200).json({ success: true, response });
+    console.log(`✅ Notification sent to token: ${token}`);
+    res.send({ success: true, message: "Notification sent successfully" });
   } catch (error) {
-    console.error("Notification error:", error);
-    return res.status(500).json({ success: false, error: error.message });
+    console.error("❌ Error sending notification:", error);
+    res.status(500).send({ error: error.message });
   }
-}
+});
+
+// ✅ Start server
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () =>
+  console.log(`🚀 Server running on port ${PORT}`)
+);
+
+export default app;
